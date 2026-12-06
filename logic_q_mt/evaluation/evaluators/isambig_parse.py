@@ -7,8 +7,29 @@ without the evaluation environment.
 import re
 
 
+def _final_answer_line_label(text):
+  """Label given by the last non-empty line of `text` if it is a valid answer line, else None."""
+  lines = [ln for ln in text.lower().splitlines() if ln.strip()]
+  if not lines or "answer:" not in lines[-1]:
+    return None
+  rest = lines[-1].split("answer:")[-1].strip().strip('"*`').strip().rstrip(".").strip('"*`').strip()
+  if re.match(r"no\b", rest):
+    return "no"
+  if rest.startswith("yes, but not sure") or rest.startswith("not sure"):
+    return "not sure"
+  m = re.match(r"([1-4])\b", rest)
+  if m:
+    return m.group(1)
+  return None
+
+
 def parse_isambig_response(response):
   """Maps a k-prediction response to one label.
+
+  If the last non-empty line of the response is an answer line with a valid
+  label ("Answer: No", "Answer: 1" to "Answer: 4", "Answer: Yes, but not sure
+  about how many" or "Answer: Not sure"), that line gives the label. Otherwise
+  the whole response is searched for an answer.
 
   Args:
     response: the model's final visible response (raw text).
@@ -25,6 +46,9 @@ def parse_isambig_response(response):
     response = "End questioning"
   else:
     response = response.split("Question:")[-1].strip()
+  label = _final_answer_line_label(response)
+  if label is not None:
+    return label
   text = response.lower()
 
   number_match = re.findall(r"answer:\s*([1-4])\b", text)

@@ -57,7 +57,8 @@ def main(user_args) -> None:
   cache_dir = os.path.join(results_dir, "cache")
   data_file_base_name = os.path.splitext(os.path.basename(user_args.data_file))[0]
   time_tag = datetime.now().strftime("%m_%d_%H_%M_%S")
-  output_file_name_wo_time_tag = f"{data_file_base_name}" + ("forbid_alt" if user_args.forbid_alternatives else "")
+  output_file_name_wo_time_tag = f"{data_file_base_name}" + (
+      "forbid_alt" if user_args.forbid_alternatives and user_args.eval_mode == "mc" else "")
   cache_file = os.path.join(cache_dir, f"{output_file_name_wo_time_tag}.jsonl")
   if not os.path.exists(cache_file):
     os.makedirs(os.path.dirname(cache_file), exist_ok=True)
@@ -194,7 +195,11 @@ if __name__ == "__main__":
   )
   parser.add_argument("--forbid_alternatives",
                       action="store_true",
+                      default=True,
                       help="Whether to forbid the model from providing alternative answers.")
+  parser.add_argument("--no_forbid_alternatives",
+                      dest="forbid_alternatives",
+                      action="store_false")
   parser.add_argument(
       "--reasoning_effort",
       type=str,

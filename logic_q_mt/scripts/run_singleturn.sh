@@ -22,7 +22,7 @@ RESULTS_DIR="${RESULTS_DIR:-${ROOT_DIR}/logs/logic_q_mt}"
 BATCH_SIZE="${BATCH_SIZE:-32}"
 
 EXTRA_FLAGS=()
-[[ "${FORBID_ALTERNATIVES:-false}" == "true" ]] && EXTRA_FLAGS+=(--forbid_alternatives)
+[[ "${FORBID_ALTERNATIVES:-true}" == "false" ]] && EXTRA_FLAGS+=(--no_forbid_alternatives)
 [[ -n "${VLLM_PORT:-}"        ]] && EXTRA_FLAGS+=(--vllm_port "$VLLM_PORT")
 [[ -n "${REASONING_EFFORT:-}" ]] && EXTRA_FLAGS+=(--reasoning_effort "$REASONING_EFFORT")
 [[ -n "${MAX_TOKENS:-}"       ]] && EXTRA_FLAGS+=(--max_tokens "$MAX_TOKENS")
