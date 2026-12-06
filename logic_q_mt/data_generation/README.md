@@ -70,3 +70,29 @@ done
 `--max_problems_to_sample_per_ruleset` controls only the candidate-pool size fed
 into stage 3's downsampling (it does not affect per-row validity); `50` is the
 script default and is more than enough given the number of rulesets per shard.
+
+## Fully specified (k=0) problems
+
+`data/logic_q_mt_k0.csv` (200 problems for the k-prediction protocol) is built
+from `data/logic_q_mt.csv` in two deterministic steps, with no random sampling:
+
+```
+build_k0_instances.py   (1) per problem, add the values of its minimal sufficient set
+                            to the known facts (both stored assignments, each checked
+                            with the Horn solver); keep one assignment per problem,
+                            alternating within each k: 600 problems
+select_k0_subset.py     (2) keep one problem per distinct (rules, goal) pair, then take
+                            evenly spaced problems per (source k, assignment): 200 problems
+```
+
+```bash
+python logic_q_mt/data_generation/build_k0_instances.py \
+    --in_csv data/logic_q_mt.csv --out_dir "$LOGIC_Q_INTERMEDIATE_DIR/k0"
+python logic_q_mt/data_generation/select_k0_subset.py \
+    --in_csv "$LOGIC_Q_INTERMEDIATE_DIR/k0/logic_q_mt_k0_600.csv" \
+    --out_csv "$LOGIC_Q_INTERMEDIATE_DIR/k0/logic_q_mt_k0.csv"
+cmp "$LOGIC_Q_INTERMEDIATE_DIR/k0/logic_q_mt_k0.csv" data/logic_q_mt_k0.csv
+```
+
+Both scripts refuse to overwrite existing files. These two steps reproduce
+`data/logic_q_mt_k0.csv` byte for byte (checked with pandas 2.0, 2.3 and 3.0).

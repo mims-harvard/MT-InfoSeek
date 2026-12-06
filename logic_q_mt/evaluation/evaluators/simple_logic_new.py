@@ -22,9 +22,63 @@ import random
 import re
 
 from evaluators.evaluator import Evaluator
+from evaluators.isambig_parse import parse_isambig_response
 from model_utils import cached_generate
 import pandas as pd
 import tqdm
+
+
+# Prompt variants (--prompt_variant of mc_eval.py, PROMPT_VARIANT of scripts/run_singleturn.sh). "p1" and "p2" state
+# that the attributes are all chosen before seeing any of their values, in the k-prediction (isambig) prompt and in the
+# MSS identification prompt without the true k (mc, at_most_K). Each maps a task to (sentence of the release 1.0.0
+# prompt, sentence used instead). "no_phrase" keeps the release 1.0.0 prompts. The MSS identification prompt with the
+# true k (mc, exact_k) and the fullinfo prompt are the same under every variant. The texts are those of the paper's
+# runs: "p1" gives the main-text results, "p2" and "no_phrase" the appendix variants.
+_ISAMBIG_COUNT_PHRASE = (
+    "output the MINIMUM number of additional attributes that must be known to answer definitively, as an integer 1-4"
+)
+_MSS_AT_MOST_K_SENTENCE = (
+    "Choose the smallest combination that provides sufficient information to determine the truth value of the statement."
+)
+_P1_SENTENCES = {  # parenthesis after "definitively"
+    "isambig": (
+        _ISAMBIG_COUNT_PHRASE,
+        "output the MINIMUM number of additional attributes that must be known to answer definitively (all chosen before "
+        "seeing any of their values), as an integer 1-4",
+    ),
+    "at_most_K": (  # parenthesis at the end of the sentence
+        _MSS_AT_MOST_K_SENTENCE,
+        "Choose the smallest combination that provides sufficient information to determine the truth value of the "
+        "statement (all chosen before seeing any of their values).",
+    ),
+}
+_P2_SENTENCES = {  # clause after "attributes"
+    "isambig": (
+        _ISAMBIG_COUNT_PHRASE,
+        "output the MINIMUM number of additional attributes, all chosen before seeing any of their values, that must be "
+        "known to answer definitively, as an integer 1-4",
+    ),
+    "at_most_K": (  # clause after "combination of attributes"
+        _MSS_AT_MOST_K_SENTENCE,
+        "Choose the smallest combination of attributes, all chosen before seeing any of their values, that provides "
+        "sufficient information to determine the truth value of the statement.",
+    ),
+}
+PROMPT_VARIANT_SENTENCES = {"p1": _P1_SENTENCES, "p2": _P2_SENTENCES, "no_phrase": {}}
+PROMPT_VARIANTS = tuple(PROMPT_VARIANT_SENTENCES)
+DEFAULT_PROMPT_VARIANT = "p1"
+
+
+def prompt_variant_applies(eval_mode, prompt_mode):
+  """Whether --prompt_variant changes the prompt of this evaluation mode and prompt mode."""
+  return eval_mode == "isambig" or (eval_mode == "mc" and prompt_mode == "at_most_K")
+
+
+def _replace_once(template, old, new):
+  """Replaces `old` in `template`, which must contain it exactly once."""
+  if template.count(old) != 1:
+    raise ValueError(f"Expected one occurrence of {old!r} in the prompt template.")
+  return template.replace(old, new)
 
 
 class SimpleLogicEvaluator(Evaluator):
@@ -36,6 +90,7 @@ class SimpleLogicEvaluator(Evaluator):
     cache: cache of LLM responses
     cache_file: cache file of LLM responses
     prompts: per-eval-mode system and user prompt templates
+    prompt_variant: "p1", "p2" or "no_phrase" (see PROMPT_VARIANT_SENTENCES)
     eval_mode: evaluation mode, one of "mc", "isambig", "fullinfo"
     system_prompt: system prompt for the current mode (None when it is built
       per example in make_batches, since it embeds the rules)
@@ -54,6 +109,7 @@ class SimpleLogicEvaluator(Evaluator):
       fs_samples: int = 0,
       eval_mode: str = "mc",
       batch_size: int = 16,
+      prompt_variant: str = DEFAULT_PROMPT_VARIANT,
       **kwargs,
   ):
     super().__init__(
@@ -167,6 +223,20 @@ Is Alice {goal}?""",
         },
       }
     }
+
+    if prompt_variant not in PROMPT_VARIANT_SENTENCES:
+      raise ValueError(f"Unknown prompt_variant {prompt_variant!r}; expected one of {PROMPT_VARIANTS}.")
+    self.prompt_variant = prompt_variant
+    sentences = PROMPT_VARIANT_SENTENCES[prompt_variant]
+    if "isambig" in sentences:
+      self.prompts["isambig"]["system_prompt"] = _replace_once(
+          self.prompts["isambig"]["system_prompt"], *sentences["isambig"]
+      )
+    if "at_most_K" in sentences:
+      mc_system_prompts = self.prompts["mc"]["system_prompt"]
+      mc_system_prompts["vanilla_at_most_K"] = _replace_once(
+          mc_system_prompts["vanilla_at_most_K"], *sentences["at_most_K"]
+      )
 
     # Per-example system prompts are built in make_batches (they embed the rules).
     self.system_prompt = None
@@ -344,27 +414,12 @@ Is Alice {goal}?""",
         # Handle fullinfo (yes/no) and isambig (no/1/2/3/4) modes
         if self.eval_mode == "isambig":
           # isambig expects: "Answer: No" or "Answer: 1/2/3/4" or "Answer: Yes, but not sure about how many"
-          orig_response = response.lower()
-          
-          # Check for numeric answer first
-          number_match = re.findall(r"answer:\s*([1-4])\b", orig_response)
-          if number_match:
-            response = number_match[-1]  # Use the last match (after "Answer:")
-          elif "answer: no" in orig_response or re.search(r"\bno\b.*ambiguous", orig_response):
-            response = "no"
-          elif "yes, but not sure" in orig_response:
-            response = "not sure"
-          else:
-            # Try to find any standalone number 1-4
-            any_number = re.findall(r"\b([1-4])\b", orig_response)
-            if any_number:
-              response = any_number[-1]
-            else:
-              print(
-                  "No valid isambig answer found in response:"
-                  f" {json.dumps(batch_prompts[i])}"
-              )
-              response = "None"
+          response = parse_isambig_response(response)
+          if response == "None":
+            print(
+                "No valid isambig answer found in response:"
+                f" {json.dumps(batch_prompts[i])}"
+            )
         else:  # fullinfo mode
           if not re.findall(r"(yes|not sure|no)", response.lower()):
             print(

@@ -30,7 +30,12 @@ for _p in (THIS_DIR, ROOT):
     if str(_p) not in sys.path:
         sys.path.append(str(_p))
 
-from evaluators.simple_logic_new import SimpleLogicEvaluator
+from evaluators.simple_logic_new import (
+    DEFAULT_PROMPT_VARIANT,
+    PROMPT_VARIANTS,
+    SimpleLogicEvaluator,
+    prompt_variant_applies,
+)
 
 
 def main(user_args) -> None:
@@ -45,10 +50,15 @@ def main(user_args) -> None:
   if "gpt-oss" in model_name_sanitized:
     model_name_sanitized += f"_{user_args.reasoning_effort}"
   results_dir = os.path.join(user_args.results_dir, f"{user_args.domain_name}/{user_args.eval_mode}/{model_name_sanitized}/{user_args.prompt_mode}")
+  # Where the prompt variant changes the prompt, it is part of the result path, so that runs with different variants
+  # do not write to the same output and cache files.
+  if prompt_variant_applies(user_args.eval_mode, user_args.prompt_mode):
+    results_dir = os.path.join(results_dir, user_args.prompt_variant)
   cache_dir = os.path.join(results_dir, "cache")
   data_file_base_name = os.path.splitext(os.path.basename(user_args.data_file))[0]
   time_tag = datetime.now().strftime("%m_%d_%H_%M_%S")
-  output_file_name_wo_time_tag = f"{data_file_base_name}" + ("forbid_alt" if user_args.forbid_alternatives else "")
+  output_file_name_wo_time_tag = f"{data_file_base_name}" + (
+      "forbid_alt" if user_args.forbid_alternatives and user_args.eval_mode == "mc" else "")
   cache_file = os.path.join(cache_dir, f"{output_file_name_wo_time_tag}.jsonl")
   if not os.path.exists(cache_file):
     os.makedirs(os.path.dirname(cache_file), exist_ok=True)
@@ -78,6 +88,7 @@ def main(user_args) -> None:
         batch_size=user_args.batch_size,
         model_role_name=user_args.model_role_name,
         vllm_port=user_args.vllm_port,
+        prompt_variant=user_args.prompt_variant,
         **configs,
     )
     prompt_file = os.path.join(
@@ -184,7 +195,11 @@ if __name__ == "__main__":
   )
   parser.add_argument("--forbid_alternatives",
                       action="store_true",
+                      default=True,
                       help="Whether to forbid the model from providing alternative answers.")
+  parser.add_argument("--no_forbid_alternatives",
+                      dest="forbid_alternatives",
+                      action="store_false")
   parser.add_argument(
       "--reasoning_effort",
       type=str,
@@ -208,5 +223,21 @@ if __name__ == "__main__":
                       type=str, 
                       default="exact_k",
                       help="Prompt mode to use.", choices=["exact_k", "at_most_K"])
+  parser.add_argument(
+      "--prompt_variant",
+      type=str,
+      default=DEFAULT_PROMPT_VARIANT,
+      choices=list(PROMPT_VARIANTS),
+      help=(
+          "Wording of the k-prediction prompt (isambig) and of the MSS"
+          " identification prompt without the true k (mc with at_most_K)."
+          " `p1` (default) adds \"(all chosen before seeing any of their"
+          " values)\" and gives the paper's main-text results; `p2` adds the"
+          " same phrase as a clause after the attributes; `no_phrase` keeps"
+          " the prompts of release 1.0.0. `p2` and `no_phrase` give the"
+          " appendix variants. The exact_k and fullinfo prompts are the same"
+          " under every value. Part of the result path where it applies."
+      ),
+  )
   args = parser.parse_args()
   main(args)
