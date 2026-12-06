@@ -15,6 +15,7 @@ DATASET_DIR="${ROOT_DIR}/logic_q_mt"
 MODEL="${MODEL:-gpt-5-mini}"
 EVAL_MODE="${EVAL_MODE:-mc}"               # mc | isambig | fullinfo
 PROMPT_MODE="${PROMPT_MODE:-exact_k}"      # exact_k | at_most_K
+PROMPT_VARIANT="${PROMPT_VARIANT:-p1}"     # p1 | p2 | no_phrase (isambig, and mc with at_most_K)
 DATA_DIR="${DATA_DIR:-${ROOT_DIR}/data}"
 DATA_FILE="${DATA_FILE:-${DATA_DIR}/logic_q_mt.csv}"
 RESULTS_DIR="${RESULTS_DIR:-${ROOT_DIR}/logs/logic_q_mt}"
@@ -33,6 +34,7 @@ PYTHONPATH="${ROOT_DIR}:${DATASET_DIR}/evaluation:${PYTHONPATH:-}" \
     --domain_name SL \
     --eval_mode "$EVAL_MODE" \
     --prompt_mode "$PROMPT_MODE" \
+    --prompt_variant "$PROMPT_VARIANT" \
     --data_file "$DATA_FILE" \
     --data_dir "$DATA_DIR" \
     --results_dir "$RESULTS_DIR" \
