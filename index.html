@@ -696,6 +696,13 @@
         width: 100%;
       }
 
+      .figure-block img.narrow-figure {
+        max-width: 600px;
+        display: block;
+        margin-left: auto;
+        margin-right: auto;
+      }
+
       .overview-figure {
         max-width: 720px;
         margin-left: auto;
@@ -1208,7 +1215,7 @@
           and differ in the target value, so a model cannot succeed by guessing the most likely
           target.
         </p>
-        <p class="bench-stats">5,251 problems&ensp;|&ensp;8,912 task instances&ensp;|&ensp;5 domains</p>
+        <p class="bench-stats">5,251 problems&ensp;|&ensp;8,881 task instances&ensp;|&ensp;5 domains</p>
         
         <div class="dataset-grid">
           <div class="dataset-card">
@@ -1309,15 +1316,15 @@
         <h2>What models ask, in what order, and how they use the answers.</h2>
         <div class="takeaway-layout">
           <aside class="toc" aria-label="Findings table of contents">
-            <a href="#takeaway-1">Underestimating k</a>
+            <a href="#takeaway-1">Misestimating k</a>
             <a href="#takeaway-2">Knowing what to ask</a>
             <a href="#takeaway-3">Turn budgets</a>
             <a href="#takeaway-4">Sustained querying</a>
             <a href="#takeaway-5">Recovering from misses</a>
             <a href="#takeaway-6">Query order</a>
             <a href="#takeaway-7">Asking ≠ answering</a>
-            <a href="#takeaway-8">Coarse vs. fine narrowing</a>
-            <a href="#takeaway-9">Ambiguity ≠ failure</a>
+            <a href="#takeaway-8">Entropy over turns</a>
+            <a href="#takeaway-9">Non-binary answers</a>
           </aside>
 
           <div class="takeaway-stack">
@@ -1325,15 +1332,16 @@
             <article class="takeaway-item reveal-on-scroll" id="takeaway-1">
               <div class="takeaway-tag">Finding 01</div>
               <p class="takeaway-copy">
-                <strong>LLMs recognize when context is insufficient, but underestimate how much additional information is required.</strong>
-                Models rarely mistake an underspecified problem for a complete one, but their estimates of the
+                <strong>LLMs recognize when context is insufficient, but misestimate how much additional information is required.</strong>
+                Models rarely mistake an underspecified problem for a complete one, yet several report missing
+                information on fully specified problems. Their estimates of the
                 <dfn class="term" tabindex="0" data-def="k, the degree of underspecification: how many variables the model must query before the target is determined.">degree of underspecification</dfn>
-                degrade as more variables are hidden, and the errors skew toward underestimation.
+                degrade as more variables are hidden, with overestimation at k = 1 and underestimation at larger k.
               </p>
               <div class="figure-block">
                 <div class="web-chart" data-chart="fig3" data-src="web_data/fig3.csv" role="img" aria-label="Accuracy and under-prediction of degree of underspecification"></div>
                 <img class="web-chart-fallback" loading="lazy" src="assets/underspecification.png" alt="Accuracy and under-prediction of degree of underspecification" />
-                <p class="caption">Accuracy of predicting the true k and under- versus over-prediction rates in Logic-Q-MT.</p>
+                <p class="caption">Accuracy of predicting the true k, including fully specified problems (k = 0), and under- versus over-prediction rates in Logic-Q-MT.</p>
               </div>
             </article>
 
@@ -1404,12 +1412,11 @@
               <p class="takeaway-copy">
                 <strong>In order-dependent settings, asking the right questions is not enough if they are asked in the wrong order.</strong>
                 Clinical diagnostic pathways impose conditional dependencies, since an earlier finding
-                determines which variables are relevant next. Violating that order lowers final accuracy even
-                when the model eventually acquires every necessary variable.
+                determines which variables are relevant next. Violating that order is associated with lower final
+                accuracy even when the model eventually acquires every necessary variable.
               </p>
               <div class="figure-block">
-                <div class="web-chart" data-chart="fig6" data-src="web_data/fig6.csv" role="img" aria-label="ClinGuide final accuracy by query coverage and order"></div>
-                <img class="web-chart-fallback" loading="lazy" src="assets/clinguide-order.png" alt="ClinGuide final accuracy by query coverage and order" />
+                <img loading="lazy" src="assets/clinguide-order.png" alt="ClinGuide final accuracy by query coverage and order" />
                 <p class="caption">ClinGuide-MT final accuracy stratified by
                 <dfn class="term" tabindex="0" data-def="Minimal sufficient set: a smallest set of unknown variables whose values determine the target.">MSS</dfn>
                 coverage and MSS ordering.</p>
@@ -1426,8 +1433,8 @@
               </p>
               <div class="figure-pair">
                 <div class="figure-block">
-                  <div class="web-chart" data-chart="fig7" data-src="web_data/fig7.csv" role="img" aria-label="20Q accuracy versus question quality"></div>
-                  <img class="web-chart-fallback" loading="lazy" src="assets/20q-quality.png" alt="20Q accuracy versus question quality" />
+                  <div class="web-chart" data-chart="fig7" data-src="web_data/fig7.csv" role="img" aria-label="20Q accuracy versus normalized EIG"></div>
+                  <img class="web-chart-fallback" loading="lazy" src="assets/20q-quality.png" alt="20Q accuracy versus normalized EIG" />
                   <p class="caption">Accuracy versus
                   <dfn class="term" tabindex="0" data-def="The expected reduction in uncertainty about the hidden target from a question's possible answers, normalized to be comparable across turns (nEIG).">normalized information gain</dfn>
                   across
@@ -1446,14 +1453,14 @@
             <article class="takeaway-item reveal-on-scroll" id="takeaway-8">
               <div class="takeaway-tag">Finding 08</div>
               <p class="takeaway-copy">
-                <strong>LLMs are better at coarse-grained narrowing than fine-grained disambiguation.</strong>
-                <dfn class="term" tabindex="0" data-def="The entropy of the model's belief over the remaining candidate targets after each answer; lower means the candidate space has been narrowed further.">Remaining entropy</dfn>
-                falls quickly in early turns as models identify the target&rsquo;s broad category, but the
-                curves often flatten once only a few similar candidates remain.
+                <strong>Models reduce uncertainty about the target quickly in the first few turns, and later turns yield smaller reductions.</strong>
+                <dfn class="term" tabindex="0" data-def="The Shannon entropy of the posterior over candidate targets after each turn, estimated by an evaluator from the dialogue so far; lower means the candidate set has been narrowed further.">Remaining entropy</dfn>
+                drops steeply in early turns and levels off later. The entropy left when a model answers is a
+                weak predictor of its final accuracy: on Thing, GPT-OSS-20B reaches lower entropy in later turns
+                than several models with higher accuracy.
               </p>
               <div class="figure-block">
-                <div class="web-chart" data-chart="fig8" data-src="web_data/fig8.csv" role="img" aria-label="Remaining entropy across 20Q turns"></div>
-                <img class="web-chart-fallback" loading="lazy" src="assets/20q-entropy.png" alt="Remaining entropy across 20Q turns" />
+                <img class="narrow-figure" loading="lazy" src="assets/20q-entropy.png" alt="Remaining entropy across 20Q turns" />
                 <p class="caption">Remaining entropy across turns under the GPT-5-mini examiner.</p>
               </div>
             </article>
@@ -1461,17 +1468,17 @@
             <article class="takeaway-item reveal-on-scroll" id="takeaway-9">
               <div class="takeaway-tag">Finding 09</div>
               <p class="takeaway-copy">
-                <strong>A partially informative answer is not a failed turn.</strong>
-                High
-                <dfn class="term" tabindex="0" data-def="The probability mass of remaining candidates for which the truthful answer to the question is “Pass”, meaning neither yes nor no. High mass means the question is ambiguous for much of the candidate set.">pass-support mass</dfn>
-                does not consistently lower final accuracy. Stronger models extract evidence from responses
-                that do not separate the candidates and use it in later turns to narrow the remaining target
-                values.
+                <strong>Effective information seeking does not always require definitive answers.</strong>
+                Models adopt distinct questioning strategies. GPT-5-mini asks more compound and graded questions
+                than Gemini-3-flash and receives
+                <dfn class="term" tabindex="0" data-def="A response of Pass, given when a question cannot be answered with a single yes or no for the hidden target.">non-binary responses</dfn>
+                about twice as often in turns 11&ndash;20. Across six models, removing the turns with non-binary
+                responses from completed dialogues lowers final accuracy by 2.9 percentage points, close to the
+                3.4 points lost when the same number of binary turns is removed.
               </p>
               <div class="figure-block">
-                <div class="web-chart" data-chart="fig9" data-src="web_data/fig9.csv" role="img" aria-label="Pass-support mass across 20Q turns"></div>
-                <img class="web-chart-fallback" loading="lazy" src="assets/20q-passmass.png" alt="Pass-support mass across 20Q turns" />
-                <p class="caption">Probability mass of candidates consistent with pass under the GPT-5-mini examiner.</p>
+                <img loading="lazy" src="assets/20q-nonbinary.png" alt="Non-binary response rate across 20Q turns" />
+                <p class="caption">Non-binary response rate across turns under the GPT-5-mini examiner.</p>
               </div>
             </article>
           </div>
@@ -1484,7 +1491,7 @@
         <div class="section-kicker">Conclusion</div>
         <h2>Information seeking dissociates from answer generation.</h2>
         <p class="lede">
-          Across all five domains, current LLMs detect underspecification but underestimate its degree,
+          Across all five domains, current LLMs detect underspecification but misestimate its degree,
           query incomplete sets of variables, and stop before the acquired information determines the
           target. Information seeking also dissociates from answer generation: models that answer correctly
           once they are given all the needed variables still differ widely in final sufficiency, and other models
@@ -1754,7 +1761,7 @@
         });
         xTicks.forEach((tick) => {
           const xx = panel.xScale(tick);
-          if (tick === 0 || tick === 4) return;
+          if (xx <= 0.5 || xx >= width - 0.5) return;
           g.appendChild(textNode(xx, height + 22, String(tick), { "text-anchor": "middle", fill: chartColors.axis, "font-size": 12 }));
         });
         g.appendChild(el("line", { x1: 0, y1: height, x2: width, y2: height, stroke: chartColors.axis, "stroke-width": 1 }));
@@ -2005,7 +2012,7 @@
         const mean = rows.filter((r) => r.series === "mean_across_models");
         const width = 330;
         const height = 245;
-        const left = { x: 88, y: 112, xScale: linearScale([0, 4], [0, width]), yScale: linearScale([0, 1], [height, 0]) };
+        const left = { x: 88, y: 112, xScale: linearScale([-0.4, 3.4], [0, width]), yScale: linearScale([0, 1], [height, 0]) };
         const right = { x: 535, y: 112, xScale: linearScale([0, 4], [0, width]), yScale: linearScale([0, 1], [height, 0]) };
 
         const g1 = drawAxes(svg, left, {
@@ -2013,7 +2020,7 @@
           y: left.y,
           width,
           height,
-          xTicks: [0, 1, 2, 3, 4],
+          xTicks: [0, 1, 2, 3],
           yTicks: [0, 0.2, 0.4, 0.6, 0.8, 1],
           yLabel: "Acc (degree of underspec.)"
         });
@@ -2435,6 +2442,32 @@
           const data = rows
             .filter((row) => row.dataset === "thing" && row.examiner_label === panel.examiner)
             .sort((a, b) => twentyQModelOrder.indexOf(a.guesser_label) - twentyQModelOrder.indexOf(b.guesser_label));
+          const xs = data.map((row) => num(row.mean_avg_normalized_eig));
+          const ys = data.map((row) => num(row.accuracy));
+          const pearson = (a, b) => {
+            const ma = a.reduce((t, v) => t + v, 0) / a.length;
+            const mb = b.reduce((t, v) => t + v, 0) / b.length;
+            const cov = a.reduce((t, v, i) => t + (v - ma) * (b[i] - mb), 0);
+            const sa = Math.sqrt(a.reduce((t, v) => t + (v - ma) ** 2, 0));
+            const sb = Math.sqrt(b.reduce((t, v) => t + (v - mb) ** 2, 0));
+            return cov / (sa * sb);
+          };
+          const ranks = (a) => {
+            const order = a.map((v, i) => [v, i]).sort((p, q) => p[0] - q[0]);
+            const r = new Array(a.length);
+            for (let i = 0; i < order.length; ) {
+              let j = i;
+              while (j + 1 < order.length && order[j + 1][0] === order[i][0]) j += 1;
+              for (let t = i; t <= j; t += 1) r[order[t][1]] = (i + j) / 2 + 1;
+              i = j + 1;
+            }
+            return r;
+          };
+          if (data.length > 2) {
+            const r = pearson(xs, ys);
+            const rho = pearson(ranks(xs), ranks(ys));
+            g.appendChild(textNode(width / 2, -9, `r = ${r.toFixed(2)},  \u03c1 = ${rho.toFixed(2)}`, { "text-anchor": "middle", fill: chartColors.axis, "font-size": 12 }));
+          }
           const step = width / data.length;
           const points = [];
           data.forEach((row, idx) => {
@@ -2451,7 +2484,7 @@
               rx: 2,
               fill: barColor,
               opacity: 0.78,
-              ...interactiveAttrs(`fig7-${panel.examiner}-${row.guesser_label}`, `${row.guesser_label}\nexaminer = ${panel.examiner}\ndataset = Thing\naccuracy = ${fmt(accuracy)}\nquestion quality = ${fmt(quality)}`)
+              ...interactiveAttrs(`fig7-${panel.examiner}-${row.guesser_label}`, `${row.guesser_label}\nexaminer = ${panel.examiner}\ndataset = Thing\naccuracy = ${fmt(accuracy)}\nnormalized EIG = ${fmt(quality)}`)
             }));
             points.push([cx, yScale(quality), row]);
             g.appendChild(textNode(cx, height + 25, row.guesser_label, {
@@ -2487,7 +2520,7 @@
         svg.appendChild(textNode(354, 427, "Final accuracy", { class: "legend" }));
         svg.appendChild(el("line", { x1: 492, y1: 423, x2: 520, y2: 423, stroke: qualityColor, "stroke-width": 2.3 }));
         svg.appendChild(el("circle", { cx: 506, cy: 423, r: 3.5, fill: qualityColor }));
-        svg.appendChild(textNode(530, 427, "Question quality", { class: "legend" }));
+        svg.appendChild(textNode(530, 427, "Normalized EIG", { class: "legend" }));
         container.replaceChildren(svg);
       }
 
