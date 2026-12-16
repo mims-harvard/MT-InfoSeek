@@ -1460,7 +1460,8 @@
                 than several models with higher accuracy.
               </p>
               <div class="figure-block">
-                <img class="narrow-figure" loading="lazy" src="assets/20q-entropy.png" alt="Remaining entropy across 20Q turns" />
+                <div class="web-chart" data-chart="fig8" data-src="web_data/fig8.csv" role="img" aria-label="Remaining entropy across 20Q turns"></div>
+                <img class="web-chart-fallback" loading="lazy" src="assets/20q-entropy.png" alt="Remaining entropy across 20Q turns" />
                 <p class="caption">Remaining entropy across turns under the GPT-5-mini examiner.</p>
               </div>
             </article>
@@ -1477,7 +1478,8 @@
                 3.4 points lost when the same number of binary turns is removed.
               </p>
               <div class="figure-block">
-                <img loading="lazy" src="assets/20q-nonbinary.png" alt="Non-binary response rate across 20Q turns" />
+                <div class="web-chart" data-chart="fig9" data-src="web_data/fig9.csv" role="img" aria-label="Non-binary response rate across 20Q turns"></div>
+                <img class="web-chart-fallback" loading="lazy" src="assets/20q-nonbinary.png" alt="Non-binary response rate across 20Q turns" />
                 <p class="caption">Non-binary response rate across turns under the GPT-5-mini examiner.</p>
               </div>
             </article>
@@ -2382,30 +2384,46 @@
       }
 
       const twentyQModelOrder = ["GPT-OSS-20B", "Qwen3-4B", "Qwen3-30B", "Gemini-3-flash", "GPT-5-mini", "GPT-5"];
-      const twentyQColors = {
-        "GPT-OSS-20B": "#4C78A8",
-        "Qwen3-4B": "#F58518",
-        "Qwen3-30B": "#54A24B",
-        "Gemini-3-flash": "#E45756",
-        "GPT-5-mini": "#8E6BBE",
-        "GPT-5": "#6B5B4B"
+      const twentyQColors = {  // matplotlib tab10, as in the paper's 20Q turn-level figures
+        "GPT-OSS-20B": "#1f77b4",
+        "Qwen3-4B": "#ff7f0e",
+        "Qwen3-30B": "#2ca02c",
+        "Gemini-3-flash": "#d62728",
+        "GPT-5-mini": "#9467bd",
+        "GPT-5": "#8c564b"
       };
 
       function datasetTitle(name) {
         return name === "common" ? "Common" : "Thing";
       }
 
-      function draw20QLegend(svg, items, x, y, gap = 206) {
-        const rowSize = 3;
+      function draw20QLegend(svg, items, x, y, gap = 206, { cols = 3, columnMajor = false } = {}) {
+        // columnMajor follows matplotlib's legend layout: columns are filled top to bottom, the first ones one entry longer.
+        const nRows = Math.ceil(items.length / cols);
+        const colSizes = Array.from({ length: cols }, (_, c) => Math.floor(items.length / cols) + (c < items.length % cols ? 1 : 0));
         items.forEach((item, idx) => {
-          const row = Math.floor(idx / rowSize);
-          const col = idx % rowSize;
+          let row = Math.floor(idx / cols);
+          let col = idx % cols;
+          if (columnMajor) {
+            col = 0;
+            let start = 0;
+            while (idx >= start + colSizes[col]) { start += colSizes[col]; col += 1; }
+            row = idx - start;
+          }
           const xx = x + col * gap;
           const yy = y + row * 28;
-          svg.appendChild(el("line", { x1: xx, y1: yy, x2: xx + 30, y2: yy, stroke: item.color, "stroke-width": 2.5, "stroke-dasharray": item.dash || "" }));
-          svg.appendChild(el("circle", { cx: xx + 15, cy: yy, r: 4, fill: item.color }));
-          svg.appendChild(textNode(xx + 40, yy + 5, item.label, { class: "legend", "font-size": 15 }));
+          const mark = item.key ? { class: "selectable-mark", "data-select-key": item.key, "pointer-events": "none" } : {};
+          svg.appendChild(el("line", { x1: xx, y1: yy, x2: xx + 30, y2: yy, stroke: item.color, "stroke-width": 2.5, "stroke-dasharray": item.dash || "", ...mark }));
+          svg.appendChild(el("circle", { cx: xx + 15, cy: yy, r: 4, fill: item.color, ...mark }));
+          svg.appendChild(textNode(xx + 40, yy + 5, item.label, { "font-size": 15, ...mark, class: item.key ? "legend selectable-mark" : "legend" }));
+          if (item.key) {
+            svg.appendChild(el("rect", {
+              x: xx - 4, y: yy - 13, width: gap - 16, height: 26, fill: "transparent",
+              ...interactiveAttrs(item.key, `${item.label}\nclick to highlight in both panels`)
+            }));
+          }
         });
+        return nRows;
       }
 
       function renderFig7(container, rows) {
@@ -2524,72 +2542,141 @@
         container.replaceChildren(svg);
       }
 
-      function render20QTurnChart(container, rows, { yKey, yLabel, yDomain, yTicks, valueLabel }) {
-        const svg = el("svg", { viewBox: "0 0 940 545", "aria-hidden": "true" });
-        const datasets = [
-          { key: "common", x: 76, y: 70 },
-          { key: "thing", x: 520, y: 70 }
-        ];
-        const width = 340;
-        const height = 260;
-        const xScale = linearScale([1, 20], [0, width]);
+      function render20QTurnChart(container, rows, cfg) {
+        const {
+          yKey, yLabel, yDomain, yTicks, tickDigits = 0, xDomain = [1, 20],
+          viewBox = [940, 500], panelX = [76, 520], panelY = 70, width = 340, height = 260,
+          lineWidth = 2.2, markerR = 3.6, markerEdge = true, band = null, bandOpacity = 0.08,
+          endLabel = null, legend = null, tooltip
+        } = cfg;
+        const svg = el("svg", { viewBox: `0 0 ${viewBox[0]} ${viewBox[1]}`, "aria-hidden": "true" });
+        const xScale = linearScale(xDomain, [0, width]);
         const yScale = linearScale(yDomain, [height, 0]);
+        const examiner = "GPT-5-mini";
+        const finite = (row, key) => Number.isFinite(num(row[key]));
 
-        datasets.forEach((panel, panelIndex) => {
-          const g = el("g", { transform: `translate(${panel.x},${panel.y})` });
+        ["common", "thing"].forEach((dataset, panelIndex) => {
+          const g = el("g", { transform: `translate(${panelX[panelIndex]},${panelY})` });
           yTicks.forEach((tick) => {
             const yy = yScale(tick);
             g.appendChild(el("line", { x1: 0, y1: yy, x2: width, y2: yy, stroke: chartColors.grid, "stroke-width": 1 }));
-            g.appendChild(textNode(-12, yy + 5, tick.toFixed(yDomain[1] > 1 ? 0 : 1), { "text-anchor": "end", fill: chartColors.axis, "font-size": 15 }));
+            if (panelIndex === 0) {  // shared y axis: tick labels on the left panel only, as in the paper
+              g.appendChild(textNode(-12, yy + 5, tick.toFixed(tickDigits), { "text-anchor": "end", fill: chartColors.axis, "font-size": 15 }));
+            }
           });
           [1, 5, 10, 15, 20].forEach((tick) => {
-            const xx = xScale(tick);
-            g.appendChild(textNode(xx, height + 27, String(tick), { "text-anchor": "middle", fill: chartColors.axis, "font-size": 15 }));
+            g.appendChild(textNode(xScale(tick), height + 27, String(tick), { "text-anchor": "middle", fill: chartColors.axis, "font-size": 15 }));
           });
           g.appendChild(el("line", { x1: 0, y1: height, x2: width, y2: height, stroke: chartColors.axis, "stroke-width": 1.1 }));
           g.appendChild(el("line", { x1: 0, y1: 0, x2: 0, y2: height, stroke: chartColors.axis, "stroke-width": 1.1 }));
-          g.appendChild(textNode(width / 2, -28, datasetTitle(panel.key), { "text-anchor": "middle", class: "panel-title", "font-size": 18 }));
+          const xMid = (xScale(1) + xScale(20)) / 2;
+          g.appendChild(textNode(xMid, -28, datasetTitle(dataset), { "text-anchor": "middle", class: "panel-title", "font-size": 18 }));
+          g.appendChild(textNode(xMid, height + 56, "Turn", { "text-anchor": "middle", class: "axis-title", "font-size": 15 }));
           if (panelIndex === 0) {
-            g.appendChild(textNode(-48, height / 2, yLabel, {
+            g.appendChild(textNode(-58, height / 2, yLabel, {
               "text-anchor": "middle",
               class: "axis-title",
               "font-size": 15,
-              transform: `rotate(-90 -48 ${height / 2})`
+              transform: `rotate(-90 -58 ${height / 2})`
             }));
           }
 
+          const ends = [];
+          const hoverPoints = [];
           twentyQModelOrder.forEach((label) => {
             const series = rows
-              .filter((row) => row.dataset === panel.key && row.examiner_label === "GPT-5-mini" && row.guesser_label === label)
+              .filter((row) => row.dataset === dataset && row.examiner_label === examiner && row.guesser_label === label)
+              .filter((row) => finite(row, "turn") && finite(row, yKey))
               .sort((a, b) => num(a.turn) - num(b.turn));
             if (!series.length) return;
+            const color = twentyQColors[label];
+            const key = `${container.dataset.chart}-${label}`;  // one key per model: selecting it highlights both panels
+            const seriesMark = { class: "selectable-mark", "data-select-key": key, "pointer-events": "none" };
             const points = series.map((row) => [xScale(num(row.turn)), yScale(num(row[yKey])), row]);
-            const key = `${container.dataset.chart}-${panel.key}-${label}`;
-            g.appendChild(el("path", {
-              d: linePath(points.map((p) => [p[0], p[1]])),
-              fill: "none",
-              stroke: twentyQColors[label],
-              "stroke-width": 2.1,
-              opacity: 0.86,
-              ...interactiveAttrs(key, `${label}\ndataset = ${datasetTitle(panel.key)}\nexaminer = GPT-5-mini`)
-            }));
+            if (band) {
+              const banded = series.filter((row) => finite(row, band[0]) && finite(row, band[1]));
+              const upper = banded.map((row) => [xScale(num(row.turn)), yScale(num(row[band[1]]))]);
+              const lower = banded.map((row) => [xScale(num(row.turn)), yScale(num(row[band[0]]))]).reverse();
+              if (banded.length) g.appendChild(el("path", { d: `${linePath(upper.concat(lower))} Z`, fill: color, "fill-opacity": bandOpacity, stroke: "none", ...seriesMark }));
+            }
+            g.appendChild(el("path", { d: linePath(points), fill: "none", stroke: color, "stroke-width": lineWidth, "stroke-linejoin": "round", ...seriesMark }));
             points.forEach(([cx, cy, row]) => {
-              if (num(row.turn) % 2 !== 1 && num(row.turn) !== 20) return;
               g.appendChild(el("circle", {
-                cx,
-                cy,
-                r: 3.1,
-                fill: twentyQColors[label],
-                stroke: "#ffffff",
-                "stroke-width": 0.8,
-                ...interactiveAttrs(key, `${label}\ndataset = ${datasetTitle(panel.key)}\nturn = ${row.turn}\n${valueLabel} = ${fmt(num(row[yKey]))}\nn = ${row.n}`)
+                cx, cy, r: markerR, fill: color,
+                stroke: markerEdge ? "#ffffff" : "none", "stroke-width": markerEdge ? 0.9 : 0,
+                ...seriesMark
+              }));
+              hoverPoints.push({ cx, cy, key, tip: tooltip(row, label, dataset) });
+            });
+            if (endLabel) {
+              const last = series[series.length - 1];
+              ends.push({ key, color, label, row: last, x: num(last.turn), y: num(last[yKey]) });
+            }
+          });
+
+          // Hover layer: one transparent rectangle over the data area shows the point nearest the cursor
+          // (only the selected model's points while a model is selected), so overlapping series stay readable.
+          const xMax = Math.max(...hoverPoints.map((p) => p.cx));
+          const hover = el("rect", { x: -6, y: -6, width: xMax + 14, height: height + 12, fill: "transparent" });
+          const toLocal = (event) => {
+            const pt = svg.createSVGPoint();
+            pt.x = event.clientX;
+            pt.y = event.clientY;
+            return pt.matrixTransform(g.getScreenCTM().inverse());
+          };
+          hover.addEventListener("mousemove", (event) => {
+            const at = toLocal(event);
+            const selected = container.dataset.selectedKey;
+            let best = null;
+            let bestD = 18;
+            hoverPoints.forEach((p) => {
+              if (selected && p.key !== selected) return;
+              const d = Math.hypot(p.cx - at.x, p.cy - at.y);
+              if (d < bestD) { bestD = d; best = p; }
+            });
+            if (best) {
+              hover.setAttribute("class", "selectable-mark");
+              hover.dataset.selectKey = best.key;
+              hover.dataset.tooltip = best.tip;
+            } else {
+              hover.removeAttribute("class");
+            }
+          });
+          g.appendChild(hover);
+
+          if (ends.length) {
+            // Same placement as the paper figure: sort by end value, push labels up to a minimum gap, then pull down below the top.
+            const yTop = yDomain[1];
+            const gap = 0.07 * yTop;
+            ends.sort((a, b) => a.y - b.y);
+            ends.forEach((p, k) => { p.yt = k === 0 ? p.y : Math.max(p.y, ends[k - 1].yt + gap); });
+            if (ends[ends.length - 1].yt > 0.97 * yTop) {
+              ends[ends.length - 1].yt = 0.97 * yTop;
+              for (let k = ends.length - 2; k >= 0; k -= 1) ends[k].yt = Math.min(ends[k].yt, ends[k + 1].yt - gap);
+            }
+            const xLab = Math.max(...ends.map((p) => p.x)) + 1.15;
+            ends.forEach((p) => {
+              g.appendChild(el("line", {
+                x1: xScale(p.x + 0.15), y1: yScale(p.y), x2: xScale(xLab - 0.15), y2: yScale(p.yt),
+                stroke: p.color, "stroke-width": 0.9, "stroke-opacity": 0.55, ...{ class: "selectable-mark", "data-select-key": p.key, "pointer-events": "none" }
+              }));
+              const accuracy = num(p.row.accuracy);
+              g.appendChild(textNode(xScale(xLab), yScale(p.yt) + 5, endLabel(p.row, p.label), {
+                fill: p.color,
+                "font-size": 14,
+                ...interactiveAttrs(p.key, `${p.label}\ndataset = ${datasetTitle(dataset)}\nexaminer = ${examiner}\nfinal accuracy = ${Number.isFinite(accuracy) ? fmt(accuracy, 3) : "n/a"}\nclick to highlight in both panels`)
               }));
             });
-          });
+          }
           svg.appendChild(g);
         });
-        svg.appendChild(textNode(470, 382, "Turn", { "text-anchor": "middle", class: "axis-title", "font-size": 15 }));
-        draw20QLegend(svg, twentyQModelOrder.map((label) => ({ label, color: twentyQColors[label] })), 158, 432, 226);
+        if (legend) {
+          draw20QLegend(svg, twentyQModelOrder.map((label) => ({
+            label,
+            color: twentyQColors[label],
+            key: `${container.dataset.chart}-${label}`
+          })), legend.x, legend.y, legend.gap, legend);
+        }
         container.replaceChildren(svg);
       }
 
@@ -2706,22 +2793,43 @@
       }
 
       function renderFig8(container, rows) {
+        // Paper figure figs/20q/remaining_entropy_by_dataset_examiner_GPT-5-mini.pdf: y from 0.5 to 4 with ticks 1-4,
+        // matplotlib's default 5% x margins, white-edged markers, legend above the panels in 4 columns.
         render20QTurnChart(container, rows, {
           yKey: "remaining_entropy",
-          yLabel: "Remaining entropy",
-          yDomain: [0, 4.2],
-          yTicks: [0, 1, 2, 3, 4],
-          valueLabel: "remaining entropy"
+          yLabel: "Remaining Entropy",
+          yDomain: [0.5, 4],
+          yTicks: [1, 2, 3, 4],
+          xDomain: [0.05, 20.95],
+          viewBox: [940, 462],
+          panelY: 124,
+          lineWidth: 2.4,
+          markerR: 4.2,
+          legend: { x: 92, y: 24, gap: 212, cols: 4, columnMajor: true },
+          tooltip: (row, label, dataset) => `${label}\ndataset = ${datasetTitle(dataset)}\nturn = ${row.turn}\nremaining entropy = ${fmt(row.remaining_entropy, 3)}\nn = ${row.n} episodes`
         });
       }
 
       function renderFig9(container, rows) {
+        // Paper figure figs/20q/nonbinary_rate_by_dataset_examiner_gpt-5-mini.pdf: 2-turn bins, 95% episode-bootstrap CI bands,
+        // right-hand labels with final accuracy, y from 0 to 0.30, x from 1 to 25.5 (room for the labels).
         render20QTurnChart(container, rows, {
-          yKey: "pass_mass",
-          yLabel: "Pass-support mass",
-          yDomain: [0, 0.85],
-          yTicks: [0, 0.2, 0.4, 0.6, 0.8],
-          valueLabel: "pass-support mass"
+          yKey: "nonbinary_rate",
+          yLabel: "Non-binary Response Rate",
+          yDomain: [0, 0.3],
+          yTicks: [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3],
+          tickDigits: 2,
+          xDomain: [1, 25.5],
+          viewBox: [1000, 395],
+          panelX: [84, 562],
+          panelY: 50,
+          width: 322,
+          lineWidth: 2.8,
+          markerR: 3.8,
+          markerEdge: false,
+          band: ["ci_low", "ci_high"],
+          endLabel: (row, label) => `${label}, acc=${fmt(row.accuracy, 2)}`,
+          tooltip: (row, label, dataset) => `${label}\ndataset = ${datasetTitle(dataset)}\nturns ${row.turn_first}–${row.turn_last}\nnon-binary rate = ${fmt(row.nonbinary_rate, 3)}\n95% CI = [${fmt(row.ci_low, 3)}, ${fmt(row.ci_high, 3)}]\n${row.n_turns} valid turns, ${row.n_episodes} episodes`
         });
       }
 
