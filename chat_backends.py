@@ -145,9 +145,12 @@ def _combine_gpt_oss_cot(*parts: str) -> str:
   return "\n\n".join(deduped).strip()
 
 
+# A visible action is a "Question: ..." or "Answer: ..." line, or an
+# "End questioning" line (allowed by the Logic-Q MSS prompt).
 _GPT_OSS_VISIBLE_ACTION_RE = re.compile(
-    r"(?im)^\s*(Question:\s*.+?|Answer:\s*.+?)\s*$"
+    r"(?im)^\s*(Question:\s*.+?|Answer:\s*.+?|[\"']?End questioning[\"']?\.?)\s*$"
 )
+_GPT_OSS_END_QUESTIONING_RE = re.compile(r"(?i)^[\"']?End questioning[\"']?\.?$")
 
 
 def _split_gpt_oss_visible_action(text: str) -> Tuple[str, str]:
@@ -160,6 +163,8 @@ def _split_gpt_oss_visible_action(text: str) -> Tuple[str, str]:
   if matches:
     match = matches[-1]
     visible = match.group(1).strip()
+    if _GPT_OSS_END_QUESTIONING_RE.match(visible):
+      visible = "End questioning"
     prefix = clean_text[:match.start()].strip()
     suffix = clean_text[match.end():].strip()
     cot_parts = [part for part in (prefix, suffix) if part]
