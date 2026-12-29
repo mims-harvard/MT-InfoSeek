@@ -316,26 +316,46 @@ def get_local_client(
   return _local_clients[key]
 
 
+# Gemini clients by event loop: {id(loop): (loop, client)}. Keeping the loop
+# object stops its id from being reused while the entry exists.
+_gemini_clients_by_loop: Dict[Optional[int], Tuple[Any, Any]] = {}
+
+
 def get_gemini_client() -> Any:
-  """Get or create the Google GenAI client."""
+  """Get or create the Google GenAI client of the running event loop.
+
+  model_call_wrapper runs each batch in a new event loop, and google-genai's
+  async auth lock is bound to the loop that first used it, so one shared client
+  fails at token refresh ("... is bound to a different event loop").
+  """
   global _gemini_client
   if genai is None:
     raise ImportError(
         "google.genai is not installed. Please install the google-genai package."
     )
-  if _gemini_client is None:
+  try:
+    loop = asyncio.get_running_loop()
+  except RuntimeError:
+    loop = None
+  key = id(loop) if loop is not None else None
+  entry = _gemini_clients_by_loop.get(key)
+  if entry is None or entry[0] is not loop:
     use_vertexai = os.environ.get("GOOGLE_GENAI_USE_VERTEXAI", "").lower() in ("1", "true", "yes")
     if not use_vertexai:
       gemini_api_key = os.environ.get("GEMINI_API_KEY")
-      _gemini_client = genai.Client(api_key=gemini_api_key).aio
+      client = genai.Client(api_key=gemini_api_key).aio
     else:
       # Use Vertex AI: Automatically loads GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION
       try:
         # New google-genai versions use `vertexai`.
-        _gemini_client = genai.Client(vertexai=True).aio
+        client = genai.Client(vertexai=True).aio
       except TypeError:
         # Backward compatibility with older google-genai versions.
-        _gemini_client = genai.Client(vertex_ai=True).aio
+        client = genai.Client(vertex_ai=True).aio
+    entry = (loop, client)
+    _gemini_clients_by_loop[key] = entry
+  # cleanup_clients closes _gemini_client: the client of the last caller's loop.
+  _gemini_client = entry[1]
   return _gemini_client
 
 
