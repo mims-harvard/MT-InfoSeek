@@ -14,6 +14,7 @@ to evaluate the released full non-clinical dataset. ClinGuide-MT data curation s
 | file | task | format | notes |
 | --- | --- | --- | --- |
 | [logic_q_mt.csv](logic_q_mt.csv) | Logic-Q-MT | CSV | Propositional-logic instances with hidden facts, rules, admissible queries, and minimal sufficient query sets. |
+| [logic_q_mt_k0.csv](logic_q_mt_k0.csv) | Logic-Q-MT, k=0 | CSV | 200 fully specified problems for the k-prediction protocol, built from `logic_q_mt.csv`. |
 | [gsme_q_mt.csv](gsme_q_mt.csv) | GSME-Q-MT | CSV | Grade-school math word problems converted to symbolic CSPs with multiple held-out quantities. |
 | [gsme_q_mt_ext.csv](gsme_q_mt_ext.csv) | GSME-Q-MT-Ext | CSV | Structurally richer symbolic arithmetic graphs with distractor variables and additional graph metadata. |
 | [genereg_mt.jsonl](genereg_mt.jsonl) | GeneReg-MT | JSONL | Boolean gene-regulatory-network tasks with observed gene values, feasible target outcomes, and minimal sufficient gene-query sets. |
@@ -43,6 +44,41 @@ Fields:
 - `gt_qs`: canonical sufficient queries.
 - `all_valid_qs_forbid_alternatives`: admissible queries under the stricter
   forbid-alternatives evaluation mode.
+
+#### Fully specified problems (k=0)
+
+[logic_q_mt_k0.csv](logic_q_mt_k0.csv) holds 200 fully specified problems for
+the k-prediction protocol (`EVAL_MODE=isambig` in
+[../logic_q_mt/README.md](../logic_q_mt/README.md)), where the correct answer
+is "Answer: No". Each row is built from one row of `logic_q_mt.csv`: the values
+of that problem's minimal sufficient set (`gt_qs`) are added to its known
+facts, using one of the two value assignments stored in
+`gt_q_to_derivations_min_rules`. Rules and goal are unchanged. A Horn-SAT check
+confirms that the goal is undetermined in the source problem and determined in
+the k=0 problem. The 200 rows have 200 distinct (rules, goal) pairs; 67, 67 and
+66 of them come from problems with k = 1, 2 and 3, and each assignment type
+covers 100 rows.
+
+Fields not in `logic_q_mt.csv`:
+
+- `source_sample_id`: `sample_id` of the source row in `logic_q_mt.csv`
+  (equal to `sample_id`).
+- `source_k`: `k` of the source problem.
+- `k0_assignment`: `all_true` (every variable of the minimal sufficient set is
+  true, and the goal is true) or `one_false` (one of them is false, and the
+  goal is false).
+- `k0_target_value`: truth value of the goal in the k=0 problem.
+- `n_known_facts_source`: number of known true and untrue facts in the source
+  problem.
+
+`k` is 0, and `known_facts` and `known_untrue_facts` include the added values.
+The other columns are copied from the source row and describe the source
+problem (for example, `gt_qs` lists the variables whose values were added);
+they are kept so that the single-turn evaluator can read the file. The
+`logic_q_mt.csv` columns `cannot_ask_facts_sets`,
+`all_valid_qs_forbid_alternatives`, `inferred_variable_values` and the three
+`num_*` counts are omitted, so the file is not an input for the multi-turn
+protocol.
 
 ### GSME-Q-MT and GSME-Q-MT-Ext
 
@@ -107,4 +143,5 @@ Each task's regeneration pipeline lives with the corresponding task code:
 - [../genereg_mt/data_generation/README.md](../genereg_mt/data_generation/README.md)
 
 The released benchmark files in this directory are the files consumed by
-`run_eval.py`; regeneration is optional.
+`run_eval.py`, except `logic_q_mt_k0.csv`, which
+`logic_q_mt/scripts/run_singleturn.sh` reads; regeneration is optional.

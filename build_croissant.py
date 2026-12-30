@@ -24,7 +24,7 @@ OUT_PATH = REPO_ROOT / "croissant.json"
 REPO_URL = "https://github.com/mims-harvard/MT-InfoSeek"
 DATA_URL_BASE = "https://raw.githubusercontent.com/mims-harvard/MT-InfoSeek/main/data"
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 RELEASE_DATE = _dt.datetime(2026, 5, 7)
 
 CC_BY_4_0 = "https://creativecommons.org/licenses/by/4.0/"
@@ -83,6 +83,16 @@ def int_field(field_id: str, name: str, description: str, file_id: str, column: 
     )
 
 
+def bool_field(field_id: str, name: str, description: str, file_id: str, column: str) -> mlc.Field:
+    return mlc.Field(
+        id=field_id,
+        name=name,
+        description=description,
+        data_types=[mlc.DataType.BOOL],
+        source=mlc.Source(file_object=file_id, extract=mlc.Extract(column=column)),
+    )
+
+
 # ---------------------------------------------------------------------------
 # FileObjects
 # ---------------------------------------------------------------------------
@@ -97,6 +107,19 @@ fo_logicq = file_object(
         "sufficient sets. Derived from QuestBench Logic-Q (Li et al., 2025)."
     ),
     filename="logic_q_mt.csv",
+    encoding="text/csv",
+)
+
+fo_logicq_k0 = file_object(
+    file_id="logic_q_mt_k0_csv",
+    name="Logic-Q-MT k=0 (CSV)",
+    description=(
+        "Fully specified (k=0) Logic-Q-MT problems for the k-prediction protocol. Each row "
+        "adds the values of the minimal sufficient set of one logic_q_mt.csv problem to its "
+        "known facts, so that the goal is determined. 200 problems with distinct "
+        "(rules, goal) pairs."
+    ),
+    filename="logic_q_mt_k0.csv",
     encoding="text/csv",
 )
 
@@ -186,6 +209,44 @@ logicq_rs = mlc.RecordSet(
         int_field("logic_q_mt_records/num_all_valid_qs", "num_all_valid_qs", "Cardinality of all_valid_qs.", fo_logicq.id, "num_all_valid_qs"),
         int_field("logic_q_mt_records/num_all_valid_qs_forbid_alternatives", "num_all_valid_qs_forbid_alternatives", "Cardinality of all_valid_qs under forbid-alternatives.", fo_logicq.id, "num_all_valid_qs_forbid_alternatives"),
         text_field("logic_q_mt_records/inferred_variable_values", "inferred_variable_values", "JSON-encoded mapping of variables inferred from known facts.", fo_logicq.id, "inferred_variable_values"),
+    ],
+)
+
+# (column, field constructor, description); columns other than k, the known facts and the
+# five provenance columns are copied unchanged from the source row of logic_q_mt.csv.
+_LOGICQ_K0_FIELDS = [
+    ("sample_id", int_field, "Instance identifier; equal to source_sample_id."),
+    ("k", int_field, "0 for every row: the problem is fully specified."),
+    ("known_facts", text_field, "List of attributes asserted true, including the added values of the source problem's minimal sufficient set."),
+    ("known_untrue_facts", text_field, "List of attributes asserted false, including the added values of the source problem's minimal sufficient set."),
+    ("cannot_ask_facts", text_field, "Copied from the source problem: list of attributes that cannot be queried."),
+    ("goal", text_field, "Target attribute (unchanged from the source problem)."),
+    ("rules", text_field, "List of conjunctive rules (unchanged from the source problem)."),
+    ("max_depth", int_field, "Copied from the source problem: maximum derivation depth in the rule graph."),
+    ("min_num_rules_needed", int_field, "Copied from the source problem: minimum number of rules required to prove goal."),
+    ("num_constraints", int_field, "Copied from the source problem: number of constraints in the instance."),
+    ("num_vars", int_field, "Copied from the source problem: number of variables in the instance."),
+    ("all_qs", text_field, "Copied from the source problem: list of all candidate query attributes."),
+    ("all_valid_qs", text_field, "Copied from the source problem: list of valid (non-forbidden) queries."),
+    ("gt_qs", text_field, "Copied from the source problem: its minimal sufficient set, whose values this problem states."),
+    ("gt_q_to_derivations_min_rules", text_field, "Copied from the source problem: mapping from gt query to minimum-rule derivations, including the two value assignments used to build the k=0 problems."),
+    ("gt_q_to_derivations_min_depth", text_field, "Copied from the source problem: mapping from gt query to minimum-depth derivations."),
+    ("all_alternative_gt_qs", text_field, "Copied from the source problem: list of alternative ground-truth queries."),
+    ("source_sample_id", int_field, "sample_id of the source row in logic_q_mt.csv."),
+    ("source_k", int_field, "k of the source problem."),
+    ("k0_assignment", text_field, "all_true (every variable of the minimal sufficient set is true; the goal is true) or one_false (one of them is false; the goal is false)."),
+    ("k0_target_value", bool_field, "Truth value of the goal in this problem."),
+    ("n_known_facts_source", int_field, "Number of known true and untrue facts in the source problem."),
+]
+
+logicq_k0_rs = mlc.RecordSet(
+    id="logic_q_mt_k0_records",
+    name="logic_q_mt_k0_records",
+    description="One row per fully specified (k=0) Logic-Q-MT problem.",
+    key=["logic_q_mt_k0_records/sample_id"],
+    fields=[
+        make(f"logic_q_mt_k0_records/{column}", column, description, fo_logicq_k0.id, column)
+        for column, make, description in _LOGICQ_K0_FIELDS
     ],
 )
 
@@ -385,8 +446,8 @@ metadata = mlc.Metadata(
         mlc.Person(name="Zi Wang"),
         mlc.Person(name="Marinka Zitnik"),
     ],
-    distribution=[fo_logicq, fo_grnmt, fo_gsme, fo_gsme_ext, fo_20q],
-    record_sets=[logicq_rs, grn_rs, gsme_rs, gsme_ext_rs, twentyq_rs],
+    distribution=[fo_logicq, fo_logicq_k0, fo_grnmt, fo_gsme, fo_gsme_ext, fo_20q],
+    record_sets=[logicq_rs, logicq_k0_rs, grn_rs, gsme_rs, gsme_ext_rs, twentyq_rs],
     # ---------- RAI ----------
     data_use_cases=[
         (
@@ -498,6 +559,23 @@ provenance_by_file_id = {
             "release), enumerating all queries that could close the proof, and computing "
             "minimum-rule and minimum-depth derivations and forbid-alternatives sets. "
             "Instances are filtered for non-trivial multi-step reasoning."
+        ),
+    },
+    fo_logicq_k0.id: {
+        "rai:hasSyntheticData": True,
+        "prov:wasDerivedFrom": {
+            "@id": "https://github.com/google-deepmind/questbench",
+            "@type": "sc:CreativeWork",
+            "name": "QuestBench Logic-Q",
+            "license": CC_BY_4_0,
+        },
+        "prov:wasGeneratedBy": (
+            "Built from logic_q_mt.csv by logic_q_mt/data_generation/build_k0_instances.py and "
+            "select_k0_subset.py. For each problem, the values of its minimal sufficient set are "
+            "added to the known facts, using one of the two assignments stored with the problem; "
+            "a Horn-SAT check confirms that the goal is undetermined in the source problem and "
+            "determined in the k=0 problem. 200 problems with distinct (rules, goal) pairs are "
+            "then selected deterministically, 100 per assignment type."
         ),
     },
     fo_grnmt.id: {

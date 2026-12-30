@@ -15,13 +15,14 @@ DATASET_DIR="${ROOT_DIR}/logic_q_mt"
 MODEL="${MODEL:-gpt-5-mini}"
 EVAL_MODE="${EVAL_MODE:-mc}"               # mc | isambig | fullinfo
 PROMPT_MODE="${PROMPT_MODE:-exact_k}"      # exact_k | at_most_K
+PROMPT_VARIANT="${PROMPT_VARIANT:-p1}"     # p1 | p2 | no_phrase (isambig, and mc with at_most_K)
 DATA_DIR="${DATA_DIR:-${ROOT_DIR}/data}"
 DATA_FILE="${DATA_FILE:-${DATA_DIR}/logic_q_mt.csv}"
 RESULTS_DIR="${RESULTS_DIR:-${ROOT_DIR}/logs/logic_q_mt}"
 BATCH_SIZE="${BATCH_SIZE:-32}"
 
 EXTRA_FLAGS=()
-[[ "${FORBID_ALTERNATIVES:-false}" == "true" ]] && EXTRA_FLAGS+=(--forbid_alternatives)
+[[ "${FORBID_ALTERNATIVES:-true}" == "false" ]] && EXTRA_FLAGS+=(--no_forbid_alternatives)
 [[ -n "${VLLM_PORT:-}"        ]] && EXTRA_FLAGS+=(--vllm_port "$VLLM_PORT")
 [[ -n "${REASONING_EFFORT:-}" ]] && EXTRA_FLAGS+=(--reasoning_effort "$REASONING_EFFORT")
 [[ -n "${MAX_TOKENS:-}"       ]] && EXTRA_FLAGS+=(--max_tokens "$MAX_TOKENS")
@@ -33,6 +34,7 @@ PYTHONPATH="${ROOT_DIR}:${DATASET_DIR}/evaluation:${PYTHONPATH:-}" \
     --domain_name SL \
     --eval_mode "$EVAL_MODE" \
     --prompt_mode "$PROMPT_MODE" \
+    --prompt_variant "$PROMPT_VARIANT" \
     --data_file "$DATA_FILE" \
     --data_dir "$DATA_DIR" \
     --results_dir "$RESULTS_DIR" \
